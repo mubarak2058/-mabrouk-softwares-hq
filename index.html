@@ -201,7 +201,7 @@ async function loadDashboard(){
 }
 function renderProjects(){const q=$('projectSearch').value.toLowerCase();const filtered=projects.filter(p=>(p.name+' '+(p.description||'')+' '+(p.github_full_name||'')).toLowerCase().includes(q));$('allProjects').innerHTML=filtered.map(projectCard).join('')||'<div class="empty">No matching projects.</div>';}
 let portfolioFilter='all';
-function portfolioStatus(p){return String(p.status||'planning').trim().toLowerCase().replace(/\\s+/g,'_');}
+function portfolioStatus(p){return String(p.status||'planning').trim().toLowerCase().replace(/\s+/g,'_');}
 function renderPortfolio(){
  const statuses=[...new Set(projects.map(portfolioStatus))].sort();
  const active=projects.filter(p=>portfolioStatus(p)==='active').length;
