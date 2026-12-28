@@ -48,7 +48,7 @@ const setError=(id,msg)=>$(id).textContent=msg||'';
 function showApp(user){$('authView').classList.add('hidden');$('appView').classList.remove('hidden');$('userEmail').textContent=user.email||'Owner';}
 function showLogin(){$('appView').classList.add('hidden');$('authView').classList.remove('hidden');}
 function escapeHtml(s=''){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-function projectCard(p){const status=p.status||'planning';const cls=status==='active'?'':status==='completed'?'':'warn';return '<article class="project"><div style="min-width:0"><h3>'+escapeHtml(p.name)+'</h3><p>'+escapeHtml(p.description||p.github_full_name||p.category||'Software project')+'</p>'+(p.live_url?'<p><a href="'+escapeHtml(p.live_url)+'" target="_blank" rel="noopener">Open live site ↗</a></p>':'')+'</div><span class="pill '+cls+'">'+escapeHtml(status)+'</span></article>';}
+function safeWebUrl(value){try{const u=new URL(value);return (u.protocol==='https:'||u.protocol==='http:')?u.href:'';}catch{return '';}}\nfunction projectCard(p){const status=p.status||'planning';const cls=status==='active'?'':status==='completed'?'':'warn';const live=safeWebUrl(p.live_url||'');return '<article class="project"><div style="min-width:0"><h3>'+escapeHtml(p.name)+'</h3><p>'+escapeHtml(p.description||p.github_full_name||p.category||'Software project')+'</p>'+(live?'<p><a href="'+escapeHtml(live)+'" target="_blank" rel="noopener noreferrer">Open live site ↗</a></p>':'')+'</div><span class="pill '+cls+'">'+escapeHtml(status)+'</span></article>';}
 async function loadDashboard(){
  const {data:{user},error:authErr}=await db.auth.getUser();if(authErr||!user){showLogin();return;}
  showApp(user);
