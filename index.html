@@ -63,7 +63,7 @@
 <section id="staffPage" class="hidden">
 <div class="section-head"><div><h2>Staff & Administration</h2><p class="muted" style="font-size:13px;margin:3px 0">Create staff records, assign roles and control permissions. Account invitations are a separate secure step.</p></div><button id="staffRefresh" class="btn secondary small">↻ Refresh</button></div>
 <div class="grid" style="margin-bottom:14px"><div class="card"><div class="metric-label">Staff records</div><div class="metric" id="staffTotal">—</div></div><div class="card"><div class="metric-label">Pending setup</div><div class="metric" id="staffPending">—</div></div><div class="card"><div class="metric-label">Active</div><div class="metric" id="staffActive">—</div></div><div class="card"><div class="metric-label">Managers</div><div class="metric" id="staffManagers">—</div></div></div>
-<div class="card"><div class="section-head"><div><h3 style="margin:0">Add team member</h3><p class="muted" style="font-size:12px;margin:3px 0">Owner-controlled role and access setup</p></div><button id="staffFormToggle" class="btn small">+ Add staff</button></div>
+<div class="card" style="margin-bottom:14px"><div class="section-head"><div><h3 style="margin:0">Team Performance Command Centre</h3><p class="muted" style="font-size:12px;margin:3px 0">Workload and delivery indicators calculated from saved tasks.</p></div><button id="staffPerformanceRefresh" class="btn secondary small" type="button">↻ Refresh metrics</button></div><div class="grid" style="margin:10px 0"><div class="card"><div class="metric-label">Tasks tracked</div><div class="metric" id="perfTotal">—</div></div><div class="card"><div class="metric-label">Completed</div><div class="metric" id="perfDone">—</div></div><div class="card"><div class="metric-label">Open tasks</div><div class="metric" id="perfOpen">—</div></div><div class="card"><div class="metric-label">Overdue</div><div class="metric" id="perfOverdue">—</div></div></div><div id="staffPerformanceList" class="project-list"><div class="empty">Performance metrics appear after staff and tasks load.</div></div><p id="staffPerformanceNote" class="footer-note">Task assignment matching uses saved staff ID, email or name. Unmatched assignments are reported separately.</p></div><div class="card"><div class="section-head"><div><h3 style="margin:0">Add team member</h3><p class="muted" style="font-size:12px;margin:3px 0">Owner-controlled role and access setup</p></div><button id="staffFormToggle" class="btn small">+ Add staff</button></div>
 <form id="staffForm" class="hidden">
 <div class="field"><label for="staffName">Full name</label><input id="staffName" maxlength="160" required></div>
 <div class="field"><label for="staffEmail">Email address</label><input id="staffEmail" type="email" maxlength="254" required></div>
@@ -281,9 +281,17 @@ async function loadPlannerData(){
   db.from('project_milestones').select('id,owner_id,project_id,title,description,status,due_date,created_by,created_at,updated_at').order('due_date',{ascending:true,nullsFirst:false}).limit(1000)
  ]);
  if(t.error)throw t.error;if(m.error)throw m.error;
- tasks=t.data||[];milestones=m.data||[];$('dbTaskCount').textContent=tasks.length;$('dbMilestoneCount').textContent=milestones.length;renderPlanner();renderFocusQueue();
+ tasks=t.data||[];milestones=m.data||[];$('dbTaskCount').textContent=tasks.length;$('dbMilestoneCount').textContent=milestones.length;renderPlanner();renderFocusQueue();renderStaffPerformance();
 }
 
+function renderStaffPerformance(){
+ const open=tasks.filter(t=>!['done','completed'].includes(t.status)),done=tasks.filter(t=>['done','completed'].includes(t.status)),overdue=open.filter(t=>dateIsOverdue(t.due_date,t.status));
+ $('perfTotal').textContent=tasks.length;$('perfDone').textContent=done.length;$('perfOpen').textContent=open.length;$('perfOverdue').textContent=overdue.length;
+ const rows=staffRecords.map(s=>{const keys=[String(s.id||'').toLowerCase(),String(s.email||'').toLowerCase(),String(s.full_name||'').toLowerCase()].filter(Boolean);const assigned=tasks.filter(t=>keys.includes(String(t.assigned_to||'').trim().toLowerCase()));const complete=assigned.filter(t=>['done','completed'].includes(t.status)).length;const late=assigned.filter(t=>dateIsOverdue(t.due_date,t.status)).length;return {s,assigned,complete,late,open:assigned.length-complete};}).filter(x=>x.assigned.length).sort((a,b)=>b.late-a.late||b.open-a.open);
+ const matched=new Set(rows.flatMap(x=>x.assigned.map(t=>t.id))),unmatched=tasks.filter(t=>t.assigned_to&&!matched.has(t.id)).length,unassigned=tasks.filter(t=>!t.assigned_to).length;
+ $('staffPerformanceList').innerHTML=rows.map(x=>{const pct=Math.round(x.complete/x.assigned.length*100);return '<article class="record-card"><div class="section-head"><div><h4>'+escapeHtml(x.s.full_name||x.s.email)+'</h4><p>'+escapeHtml(x.s.role||'Team member')+' · '+escapeHtml(x.s.status||'pending')+'</p></div><span class="record-tag">'+x.assigned.length+' assigned</span></div><div class="toolbar"><span class="record-tag">'+x.complete+' completed</span><span class="record-tag">'+x.open+' open</span><span class="record-tag '+(x.late?'urgent':'')+'">'+x.late+' overdue</span><strong style="margin-left:auto">'+pct+'% complete</strong></div><div style="height:8px;background:var(--line);border-radius:8px;overflow:hidden;margin-top:8px"><div style="height:100%;width:'+pct+'%;background:var(--green);border-radius:8px"></div></div></article>';}).join('')||'<div class="empty">No tasks currently match a staff member by saved assignment ID, email or name.</div>';
+ $('staffPerformanceNote').textContent='Unassigned tasks: '+unassigned+' · Assigned tasks not matched to a staff record: '+unmatched+'. Metrics are based on currently loaded task records.';
+}
 function staffFeedback(message,tone='info'){
  const el=$('staffFeedback');el.textContent=message;el.className='staff-feedback'+(tone==='error'?' error':tone==='success'?' success':'');
 }
@@ -300,7 +308,7 @@ async function loadStaffRecords({silent=false}={}){
   throw error;
  }
  staffRecords=data||[];staffLoaded=true;
- renderStaff();
+ renderStaff();renderStaffPerformance();
  staffFeedback('Directory synced successfully · '+staffRecords.length+' record(s) · Checked '+new Date().toLocaleTimeString(), 'success');
 }
 function renderStaff(){
@@ -567,6 +575,7 @@ $('staffList').addEventListener('click',async e=>{
   await loadStaffRecords({silent:true});staffFeedback('Staff record deleted.','success');logActivity('Deleted staff record and removed workspace membership');
  }catch(err){staffFeedback('Delete failed. '+err.message,'error');}
 });
+$('staffPerformanceRefresh').addEventListener('click',async()=>{const b=$('staffPerformanceRefresh');b.disabled=true;try{await Promise.all([loadPlannerData(),loadStaffRecords({silent:true})]);staffFeedback('Team performance metrics refreshed.','success');}catch(err){staffFeedback('Performance refresh failed: '+err.message,'error');}finally{b.disabled=false;}});
 $('staffRefresh').addEventListener('click',async()=>{
  const b=$('staffRefresh');b.disabled=true;b.textContent='Loading…';
  try{await loadStaffRecords();}catch(err){/* detailed status is shown in the directory */}
