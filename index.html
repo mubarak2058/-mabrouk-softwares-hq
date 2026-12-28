@@ -110,16 +110,14 @@ async function inspectGithub(fullName){
 async function scanGithub(){
  const btn=$('scanGithub');btn.disabled=true;btn.textContent='Scanning…';$('githubStatus').textContent='Contacting GitHub public API…';
  try{
-  let all=[];
-  for(let pageNo=1;pageNo<=3;pageNo++){
-   const res=await fetch('https://api.github.com/users/mubarak2058/repos?per_page=100&sort=updated&page='+pageNo,{headers:{'Accept':'application/vnd.github+json'}});
-   if(!res.ok)throw new Error('GitHub returned '+res.status+'. Try again shortly.');
-   const batch=await res.json();all=all.concat(batch);if(batch.length<100)break;
-  }
-  githubRepositories=all;$('githubCount').textContent=all.length;$('githubBranches').textContent=[...new Set(all.map(x=>x.default_branch).filter(Boolean))].length;
-  $('githubStatus').textContent='Scan complete. Found '+all.length+' public repositories. No repository files were changed.';
-  renderGithub();logActivity('Scanned GitHub public repositories ('+all.length+' found)');
- }catch(err){$('githubStatus').textContent='GitHub scan failed: '+err.message+' Check your internet connection or try again later.';}
+  const pages=await Promise.allSettled([1,2,3].map(pageNo=>githubJson('https://api.github.com/users/mubarak2058/repos?per_page=100&sort=updated&page='+pageNo)));
+  const good=pages.filter(x=>x.status==='fulfilled').map(x=>x.value);
+  if(!good.length)throw new Error(pages.find(x=>x.status==='rejected')?.reason?.message||'GitHub could not return repository data.');
+  githubRepositories=good.flat();$('githubCount').textContent=githubRepositories.length;$('githubBranches').textContent=[...new Set(githubRepositories.map(x=>x.default_branch).filter(Boolean))].length;
+  const partial=pages.some(x=>x.status==='rejected');
+  $('githubStatus').textContent=(partial?'Partial scan. ':'Scan complete. ')+'Found '+githubRepositories.length+' public repositories. No repository files were changed.'+(partial?' Some pages could not be loaded.':'');
+  renderGithub();logActivity('Scanned GitHub public repositories ('+githubRepositories.length+' found)');
+ }catch(err){$('githubStatus').textContent='GitHub scan failed: '+err.message+' Check your connection or try again later.';}
  finally{btn.disabled=false;btn.textContent='Scan GitHub';}
 }
 function renderGithub(){
