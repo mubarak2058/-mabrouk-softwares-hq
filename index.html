@@ -30,7 +30,18 @@
 <div class="fastbar"><div class="fast-search-wrap"><span class="fast-search-icon">⌕</span><input id="globalSearch" class="fast-search" type="search" autocomplete="off" placeholder="Search all projects, tasks, staff, clients…"><div id="globalSearchResults" class="fast-results hidden" role="listbox" aria-label="Global search results"></div><div class="fast-hint">Search everything · Press <b>/</b> to focus · <b>Ctrl + K</b> for quick actions</div></div><button id="openLauncher" class="btn secondary fast-launch" type="button">⚡ Quick actions <span style="opacity:.65">Ctrl K</span></button></div>
 <section id="overviewPage">
 <div class="grid"><div class="card"><div class="metric-label">Registered projects</div><div id="projectCount" class="metric">—</div><div class="metric-note">Independent project records</div></div><div class="card"><div class="metric-label">Active projects</div><div id="activeCount" class="metric">—</div><div class="metric-note">Currently marked active</div></div><div class="card"><div class="metric-label">Monitoring runs</div><div id="runCount" class="metric">—</div><div class="metric-note">Recorded health checks</div></div><div class="card"><div class="metric-label">Findings recorded</div><div id="findingCount" class="metric">—</div><div class="metric-note">Across monitored projects</div></div></div>
-<div class="section"><div class="section-head"><h2>Quick command panel</h2></div><div class="action-grid"><button class="action-tile" data-goto="projects">＋ Register a project</button><button class="action-tile" data-goto="planner">☑ Tasks & milestones</button><button class="action-tile" data-goto="automation">⚙ Automation controls</button><button class="action-tile" data-action="refresh">↻ Refresh all data</button><button class="action-tile" data-goto="database">▤ Database overview</button><button class="action-tile" data-goto="backups">⇩ Export records</button><button class="action-tile" data-goto="security">◆ Security controls</button><button class="action-tile" data-goto="monitoring">◉ Deployment monitor</button><button class="action-tile" data-goto="activity">☷ View activity</button></div></div><div class="section"><div class="section-head"><h2>Recent projects</h2><button class="btn secondary small" data-goto="projects">Open Project Vault →</button></div><div id="recentProjects" class="project-list"><div class="empty">Loading your projects…</div></div></div>
+<div class="section"><div class="section-head"><h2>Quick command panel</h2></div><div class="action-grid"><button class="action-tile" data-goto="projects">＋ Register a project</button><button class="action-tile" data-goto="planner">☑ Tasks & milestones</button><button class="action-tile" data-goto="automation">⚙ Automation controls</button><button class="action-tile" data-action="refresh">↻ Refresh all data</button><button class="action-tile" data-goto="database">▤ Database overview</button><button class="action-tile" data-goto="backups">⇩ Export records</button><button class="action-tile" data-goto="security">◆ Security controls</button><button class="action-tile" data-goto="monitoring">◉ Deployment monitor</button><button class="action-tile" data-goto="activity">☷ View activity</button></div></div><div class="section">
+ <div class="section-head"><div><h2>Work Focus</h2><p class="muted" style="font-size:12px;margin:3px 0">A live priority queue from your saved tasks.</p></div><button id="focusRefresh" class="btn secondary small" type="button">↻ Refresh focus</button></div>
+ <div class="grid" style="margin-bottom:12px">
+  <div class="card"><div class="metric-label">Overdue</div><div id="focusOverdue" class="metric">—</div></div>
+  <div class="card"><div class="metric-label">Due today</div><div id="focusToday" class="metric">—</div></div>
+  <div class="card"><div class="metric-label">Urgent / blocked</div><div id="focusUrgent" class="metric">—</div></div>
+  <div class="card"><div class="metric-label">Due next 7 days</div><div id="focusUpcoming" class="metric">—</div></div>
+ </div>
+ <div id="focusQueueList" class="project-list"><div class="empty">Your priority queue will appear after tasks load.</div></div>
+ <p id="focusMessage" class="footer-note">Complete tasks here without opening the planner.</p>
+</div>
+<div class="section"><div class="section-head"><h2>Recent projects</h2><button class="btn secondary small" data-goto="projects">Open Project Vault →</button></div><div id="recentProjects" class="project-list"><div class="empty">Loading your projects…</div></div></div>
 <div class="section"><div class="section-head"><h2>Headquarters status</h2><span class="pill">Connected</span></div><div class="card"><strong>Cloud database connected</strong><p class="muted" style="margin:5px 0 0;font-size:13px">Project data is read from the headquarters Supabase database. Existing external project databases are not modified.</p><div class="footer-note" id="lastRefresh">Waiting for first refresh…</div></div></div>
 </section>
 <section id="projectsPage" class="hidden"><div class="section-head"><div><h2>Project Vault</h2><p class="muted" style="font-size:13px;margin:3px 0">Register and organise independent software projects.</p></div><button id="addProjectBtn" class="btn small">+ Add project</button></div><div class="toolbar" style="margin-bottom:12px"><input id="projectSearch" type="search" placeholder="Search projects…"></div><div id="allProjects" class="project-list"></div>
@@ -235,7 +246,7 @@ async function loadPlannerData(){
   db.from('project_milestones').select('id,owner_id,project_id,title,description,status,due_date,created_by,created_at,updated_at').order('due_date',{ascending:true,nullsFirst:false}).limit(1000)
  ]);
  if(t.error)throw t.error;if(m.error)throw m.error;
- tasks=t.data||[];milestones=m.data||[];$('dbTaskCount').textContent=tasks.length;$('dbMilestoneCount').textContent=milestones.length;renderPlanner();
+ tasks=t.data||[];milestones=m.data||[];$('dbTaskCount').textContent=tasks.length;$('dbMilestoneCount').textContent=milestones.length;renderPlanner();renderFocusQueue();
 }
 
 function staffFeedback(message,tone='info'){
@@ -290,6 +301,42 @@ function fillPlannerProjectSelects(){
  for(const id of ['taskProjectFilter','milestoneProjectFilter']){const el=$(id),v=el.value;el.innerHTML='<option value="all">All projects</option>'+projects.map(p=>'<option value="'+escapeHtml(p.id)+'">'+escapeHtml(p.name)+'</option>').join('');if(v)el.value=v;}
 }
 function dateIsOverdue(d,status){return !!d&&status!=='done'&&status!=='completed'&&new Date(d+'T23:59:59')<new Date();}
+function renderFocusQueue(){
+ const today=new Date();today.setHours(0,0,0,0);
+ const weekEnd=new Date(today);weekEnd.setDate(weekEnd.getDate()+7);
+ const open=tasks.filter(t=>!['done','completed'].includes(t.status));
+ const dated=open.map(t=>({...t,_due:t.due_date?new Date(t.due_date+'T00:00:00'):null}));
+ const overdue=dated.filter(t=>t._due&&t._due<today);
+ const dueToday=dated.filter(t=>t._due&&t._due.getTime()===today.getTime());
+ const urgent=dated.filter(t=>['urgent','high'].includes(t.priority)||t.status==='blocked');
+ const upcoming=dated.filter(t=>t._due&&t._due>today&&t._due<=weekEnd);
+ $('focusOverdue').textContent=overdue.length;
+ $('focusToday').textContent=dueToday.length;
+ $('focusUrgent').textContent=urgent.length;
+ $('focusUpcoming').textContent=upcoming.length;
+ const queue=dated.filter(t=>(t._due&&t._due<=weekEnd)||['urgent','high'].includes(t.priority)||t.status==='blocked');
+ const rank=t=>(t._due&&t._due<today?0:t.priority==='urgent'?1:t.status==='blocked'?2:t.priority==='high'?3:t._due&&t._due.getTime()===today.getTime()?4:5);
+ queue.sort((a,b)=>rank(a)-rank(b)||((a._due?.getTime()||Infinity)-(b._due?.getTime()||Infinity)));
+ const shown=queue.slice(0,8);
+ $('focusQueueList').innerHTML=shown.map(t=>{
+  const isLate=!!(t._due&&t._due<today),due=t._due?(isLate?'OVERDUE · ':t._due.getTime()===today.getTime()?'DUE TODAY · ':'DUE · ')+t._due.toLocaleDateString():'No due date';
+  const pillClass=isLate||t.priority==='urgent'||t.status==='blocked'?'urgent':t.priority==='high'?'high':'';
+  const canComplete=currentUser&&t.owner_id===currentUser.id;
+  return '<article class="record-card"><div class="section-head"><div style="min-width:0"><h4>'+escapeHtml(t.title)+'</h4><p>'+escapeHtml(projectName(t.project_id))+' · '+escapeHtml(t.description||'No description')+'</p></div><span class="record-tag '+pillClass+'">'+escapeHtml((t.priority||'medium').toUpperCase())+'</span></div><span class="record-tag '+(isLate?'urgent':'')+'">'+escapeHtml(due)+'</span><span class="record-tag">'+escapeHtml((t.status||'todo').replace('_',' ').toUpperCase())+'</span><div class="record-actions"><button class="btn secondary small" data-focus-open="'+t.id+'" type="button">Open task</button>'+(canComplete?'<button class="btn small" data-focus-complete="'+t.id+'" type="button">✓ Mark done</button>':'')+'</div></article>';
+ }).join('')||(open.length?'<div class="empty">No overdue or near-term priorities. Your queue is clear.</div>':'<div class="empty">No open tasks. Add your next task in Work Planner.</div>');
+}
+async function completeFocusTask(id,button){
+ const task=tasks.find(t=>t.id===id);
+ if(!task||task.owner_id!==currentUser?.id)throw new Error('This task is not owned by your account.');
+ button.disabled=true;button.textContent='Saving…';
+ const now=new Date().toISOString();
+ const {data,error}=await db.from('project_tasks').update({status:'done',completed_at:now,updated_at:now}).eq('id',id).eq('owner_id',currentUser.id).select('id').maybeSingle();
+ if(error)throw error;
+ if(!data)throw new Error('The task was not updated. Check your access and try again.');
+ await loadPlannerData();
+ $('focusMessage').textContent='Task completed and saved to the cloud · '+new Date().toLocaleTimeString();
+ logActivity('Completed task from Work Focus: '+task.title);
+}
 function renderPlanner(){
  fillPlannerProjectSelects();
  const overdue=tasks.filter(t=>dateIsOverdue(t.due_date,t.status)).length;
@@ -348,6 +395,18 @@ $('milestoneForm').addEventListener('submit',async e=>{
   e.target.reset();$('milestoneForm').classList.add('hidden');await loadPlannerData();plannerMessage('Milestone saved successfully to the Headquarters cloud database.');logActivity('Created milestone: '+payload.title);
  }catch(err){setError('milestoneFormError',err.message||'Could not save milestone.');}
  finally{btn.disabled=false;btn.textContent='Save milestone';}
+});
+$('focusRefresh').addEventListener('click',async()=>{
+ const b=$('focusRefresh');b.disabled=true;b.textContent='Refreshing…';
+ try{await loadPlannerData();$('focusMessage').textContent='Priority queue refreshed · '+new Date().toLocaleTimeString();}
+ catch(err){$('focusMessage').textContent='Focus refresh failed: '+err.message;}
+ finally{b.disabled=false;b.textContent='↻ Refresh focus';}
+});
+$('focusQueueList').addEventListener('click',async e=>{
+ const done=e.target.closest('[data-focus-complete]');
+ if(done){try{await completeFocusTask(done.dataset.focusComplete,done);}catch(err){$('focusMessage').textContent='Could not complete task: '+err.message;done.disabled=false;done.textContent='✓ Mark done';}return;}
+ const open=e.target.closest('[data-focus-open]');
+ if(open){const task=tasks.find(t=>t.id===open.dataset.focusOpen);if(!task)return;page('planner');$('taskSearch').value=task.title;$('taskStatusFilter').value='all';$('taskProjectFilter').value='all';renderPlanner();}
 });
 $('taskList').addEventListener('change',async e=>{const el=e.target.closest('[data-task-status]');if(!el)return;const completed=el.value==='done'?new Date().toISOString():null;el.disabled=true;try{await savePlannerStatus('project_tasks',el.dataset.taskStatus,{status:el.value,completed_at:completed},'Task');}catch(err){plannerMessage('Task update failed: '+err.message,true);await loadPlannerData();}});
 $('milestoneList').addEventListener('change',async e=>{const el=e.target.closest('[data-milestone-status]');if(!el)return;el.disabled=true;try{await savePlannerStatus('project_milestones',el.dataset.milestoneStatus,{status:el.value},'Milestone');}catch(err){plannerMessage('Milestone update failed: '+err.message,true);await loadPlannerData();}});
