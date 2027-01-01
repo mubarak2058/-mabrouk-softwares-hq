@@ -230,8 +230,19 @@ function showLogin(){$('appView').classList.add('hidden');$('authView').classLis
 function escapeHtml(s=''){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function safeWebUrl(value){try{const u=new URL(value);return (u.protocol==='https:'||u.protocol==='http:')?u.href:'';}catch{return '';}}
 function projectCard(p){const status=p.status||'planning';const cls=status==='active'?'':status==='completed'?'':'warn';const live=safeWebUrl(p.live_url||'');return '<article class="project"><div style="min-width:0"><h3>'+escapeHtml(p.name)+'</h3><p>'+escapeHtml(p.description||p.github_full_name||p.category||'Software project')+'</p>'+(live?'<p><a href="'+escapeHtml(live)+'" target="_blank" rel="noopener noreferrer">Open live site ↗</a></p>':'')+'</div><span class="pill '+cls+'">'+escapeHtml(status)+'</span></article>';}
+async function verifyWorkspaceAccess(user){
+ if(!user?.id)return false;
+ if((user.email||'').toLowerCase()==='mubarakjumamasoud@gmail.com')return true;
+ const {data,error}=await db.from('workspace_memberships').select('id,status').eq('member_id',user.id).eq('status','active').limit(1).maybeSingle();
+ if(error){console.error('Workspace access check failed',error);return false;}
+ return !!data;
+}
 async function loadDashboard(){
  const {data:{user},error:authErr}=await db.auth.getUser();if(authErr||!user){showLogin();return;}
+ if(!await verifyWorkspaceAccess(user)){
+  await db.auth.signOut({scope:'local'});currentUser=null;showLogin();setError('loginError','Access denied. Your Headquarters account is inactive or has been removed. Contact the owner.');
+  return;
+ }
  showApp(user);
  const [p,r,f]=await Promise.all([
   db.from('projects').select('id,owner_id,name,description,category,status,repository_url,live_url,database_label,tags,updated_at,github_full_name').order('updated_at',{ascending:false}).limit(250),
@@ -688,16 +699,14 @@ $('staffList').addEventListener('click',async e=>{
   return;
  }
  const b=e.target.closest('[data-staff-delete]');if(!b)return;
- const staff=staffRecords.find(x=>x.id===b.dataset.staffDelete);
- if(!confirm('Delete this staff record?'+(staff?.invited_user_id?' The existing login account will not be deleted automatically.':'')))return;
- b.disabled=true;
+ const staff=staffRecords.find(x=>x.id===b.dataset.staffDelete);if(!staff)return;
+ if(!confirm('Permanently remove '+staff.full_name+' from Headquarters? Their login account and workspace access will also be revoked.'))return;
+ b.disabled=true;b.textContent='Revoking…';
  try{
-  const {error:membershipError}=await db.from('workspace_memberships').delete().eq('staff_id',b.dataset.staffDelete).eq('owner_id',currentUser.id);
-  if(membershipError)throw membershipError;
-  const {error}=await db.from('workspace_staff').delete().eq('id',b.dataset.staffDelete).eq('owner_id',currentUser.id);
-  if(error)throw error;
-  await loadStaffRecords({silent:true});staffFeedback('Staff record deleted.','success');logActivity('Deleted staff record and removed workspace membership');
- }catch(err){staffFeedback('Delete failed. '+err.message,'error');}
+  const {data,error}=await db.functions.invoke('remove-workspace-staff',{body:{staff_id:staff.id}});
+  if(error)throw error;if(data?.error)throw new Error(data.error);
+  await loadStaffRecords({silent:true});staffFeedback(data?.message||'Staff login and access permanently revoked.','success');logActivity('Permanently revoked staff login and deleted staff record');
+ }catch(err){staffFeedback('Deletion failed. '+(err.message||'Please retry.'),'error');b.disabled=false;b.textContent='Delete';}
 });
 $('staffPerformanceRefresh').addEventListener('click',async()=>{const b=$('staffPerformanceRefresh');b.disabled=true;try{await Promise.all([loadPlannerData(),loadStaffRecords({silent:true})]);staffFeedback('Team performance metrics refreshed.','success');}catch(err){staffFeedback('Performance refresh failed: '+err.message,'error');}finally{b.disabled=false;}});
 $('operationsRefresh').addEventListener('click',()=>refreshNow());$('executiveRefresh').addEventListener('click',()=>refreshNow());$('opsProjectList').addEventListener('click',e=>{const b=e.target.closest('[data-ops-project]');if(!b)return;page('planner');$('taskProjectFilter').value=b.dataset.opsProject;renderPlanner();});
@@ -713,7 +722,8 @@ $('clientSearch').addEventListener('input',renderClients);$('clientFilter').addE
 $('clientList').addEventListener('change',async e=>{const el=e.target.closest('[data-client-status]');if(!el)return;el.disabled=true;try{const {error}=await db.from('hq_clients').update({status:el.value,updated_at:new Date().toISOString()}).eq('id',el.dataset.clientStatus).eq('owner_id',currentUser.id);if(error)throw error;await loadClientRecords();logActivity('Updated client status');}catch(err){alert('Client update failed: '+err.message);await loadClientRecords();}});
 $('clientList').addEventListener('click',async e=>{const b=e.target.closest('[data-client-delete]');if(!b)return;if(!confirm('Permanently delete this client record?'))return;try{const {error}=await db.from('hq_clients').delete().eq('id',b.dataset.clientDelete).eq('owner_id',currentUser.id);if(error)throw error;await loadClientRecords();logActivity('Deleted client record');}catch(err){alert('Client delete failed: '+err.message);}});
 $('clientsRefresh').addEventListener('click',()=>loadClientRecords().catch(e=>alert('Client load failed: '+e.message)));
-db.auth.onAuthStateChange((_event,session)=>{if(!session)showLogin();});
+db.auth.onAuthStateChange((_event,session)=>{if(!session){currentUser=null;showLogin();}});
+setInterval(async()=>{const {data:{user}}=await db.auth.getUser();if(user&&!await verifyWorkspaceAccess(user)){await db.auth.signOut({scope:'local'});currentUser=null;showLogin();setError('loginError','Access denied. Your Headquarters account is inactive or has been removed. Contact the owner.');}},30000);
 try{const {data:{session}}=await db.auth.getSession();if(session){try{await loadDashboard();}catch(e){console.error(e);showLogin();setError('loginError','Could not load headquarters data: '+e.message);}}else showLogin();}catch(e){console.error(e);showLogin();}
 scheduleRefresh();document.addEventListener('visibilitychange',()=>{if(focusEnabled&&autoEnabled&&document.visibilityState==='visible')refreshNow();});
 
